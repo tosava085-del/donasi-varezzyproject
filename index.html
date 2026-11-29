@@ -155,7 +155,7 @@
 
     <section class="clay pad">
       <div class="cap">Nominal pembayaran</div>
-      <div class="hint" id="minHint">Minimal Rp 500. Nominal diisi sendiri oleh pembeli.</div>
+      <div class="hint" id="minHint">Minimal Rp 50. Nominal diisi sendiri oleh pembeli.</div>
       <div class="amt clay-in"><span>Rp</span><input id="amtIn" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Nominal pembayaran"></div>
       <div class="err" id="err"></div>
       <div class="tags"><span class="tg">Bisa dibayar berulang</span><span class="tg r">Nominal diisi pembeli</span></div>
@@ -234,21 +234,40 @@
 </div>
 <div class="toast clay-black" id="toast"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+/* QRIS statis -> dinamis (nominal terisi otomatis, tanpa biaya admin) */
+function crc16(str){ let c=0xFFFF; for(let i=0;i<str.length;i++){ c^=str.charCodeAt(i)<<8; for(let j=0;j<8;j++) c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF; } return c.toString(16).toUpperCase().padStart(4,"0"); }
+function qrisDinamis(raw, nominal){
+  raw = String(raw).trim();
+  const body = raw.slice(0, -8);                       // buang "6304"+CRC lama
+  const tags = []; let i = 0;
+  while (i < body.length){ const t = body.substr(i,2), l = parseInt(body.substr(i+2,2),10); tags.push([t, body.substr(i+4,l)]); i += 4 + l; }
+  const out = tags.filter(x => x[0] !== "54").map(x => x[0]==="01" ? ["01","12"] : x);
+  const amt = String(Math.round(nominal));
+  const k = out.findIndex(x => x[0] === "58");         // taruh nominal sebelum kode negara
+  out.splice(k < 0 ? out.length : k, 0, ["54", amt]);
+  const str = out.map(x => x[0] + String(x[1].length).padStart(2,"0") + x[1]).join("") + "6304";
+  return str + crc16(str);
+}
+function qrToImg(text){ const q = qrcode(0,"M"); q.addData(text); q.make(); return q.createDataURL(8,4); }
+</script>
 <script>
 /* ============== UBAH DI SINI ============== */
 const CONFIG = {
   brand: "VAREZZY PROJECT",
   sellerName: "VAREZZY PROJECT",
-  sellerHandle: "@varezzyproject",
+  sellerHandle: "@varezzy",
   title: "DONASI VAREZZY PROJECT",
   description: "Untuk mendukung kami terus berkembang.",
   contactUrl: "https://wa.me/6289651249195",   // link WhatsApp penjual
   invoicePrefix: "DNS",
-  minAmount: 500,
+  minAmount: 50,
   maxAmount: 10000000,
   minAmountV1: 1000,                           // minimal QRIS V1 (mengikuti batas API)
   expiryMinutes: 15,
   qrV1: "https://cdn.phototourl.com/anon/2026-11-28-8d348922-f003-4a16-9e51-869174c92c92.jpg",
+  qrisStatis: "00020101021126570011ID.DANA.WWW011893600915301188618302090118861830303UMI51440014ID.CO.QRIS.WWW0215ID10264980869860303UMI5204729853033605802ID5911Store murah6015Kabupaten Pemal61055235663041BEE",                              // TEMPEL teks QRIS statis kamu di sini (diawali 000201...)
   qrV2: "https://cdn.phototourl.com/anon/2026-11-29-a99f64cb-c61d-487e-bbaf-215c9c25d92b.png",
   profileImg: "https://cdn.phototourl.com/anon/2026-11-28-28ae5d75-f337-4385-8e95-d26ed0add2f7.jpg",
   apiBase: ""                                  // kosong = domain yang sama dengan halaman ini
@@ -333,7 +352,9 @@ $("go").onclick = async () => {
       creating = false; $("go").textContent = "Lanjut bayar"; $("go").disabled = false;
     }
   } else {
-    src = CONFIG.qrV2; txId = ""; fee = 0; total = amount;
+    txId = ""; fee = 0; total = amount;
+    try { src = CONFIG.qrisStatis ? qrToImg(qrisDinamis(CONFIG.qrisStatis, amount)) : CONFIG.qrV2; }
+    catch (e) { src = CONFIG.qrV2; }
     expiry = Date.now() + CONFIG.expiryMinutes * 60000;
   }
   $("totalHead").textContent = nf(total);
@@ -344,7 +365,7 @@ $("go").onclick = async () => {
   $("payBreak").textContent = brk;
   $("paid").classList.toggle("hide", method === "v1");
   $("step4").textContent = method === "v1" ? "Halaman ini otomatis berubah setelah pembayaran diterima." : "Setelah bayar, tekan Saya sudah bayar.";
-  $("fine").textContent = method === "v1" ? "Nominal sudah terisi otomatis di QR. Bayar sesuai total, termasuk kode unik." : "QR ini statis. Jika aplikasimu meminta nominal, ketik sesuai total pembayaran di atas.";
+  $("fine").textContent = method === "v1" ? "Nominal sudah terisi otomatis di QR. Bayar sesuai total, termasuk kode unik." : (CONFIG.qrisStatis ? "Nominal sudah terisi otomatis di QR, tanpa biaya admin. Setelah bayar, tekan Saya sudah bayar." : "QR ini statis. Jika aplikasimu meminta nominal, ketik sesuai total pembayaran di atas.");
   show("vQR");
   deadline = expiry;
   tick = setInterval(() => {
